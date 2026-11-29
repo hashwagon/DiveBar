@@ -1,5 +1,5 @@
 -- Breath, fatigue, and Feign Death. Blizzard calls these timer bars.
--- They are not weapon swing timers.
+-- They are not weapon swing timers. Flight paths are drawn on these rows too.
 
 DiveBar = DiveBar or {}
 
@@ -8,6 +8,7 @@ DiveBar.TIMER_COLOR = {
 	BREATH = { 0, 0.50, 1 },
 	DEATH = { 1, 0.70, 0 },
 	FEIGNDEATH = { 1, 0.70, 0 },
+	FLIGHT = { 0.36, 0.58, 0.78 },
 }
 
 local function Closed(value)

@@ -838,7 +838,7 @@ function DiveBar:BuildOptionSections(body)
 
 	local featureHelp = {
 		cast = "Casts and channels.",
-		timers = "Breath, fatigue and Feign Death.",
+		timers = "Breath, fatigue, Feign Death and flight paths.",
 		swings = "Melee, ranged and wand swings.",
 		xp = "Experience, rested XP and completed quest XP.",
 	}

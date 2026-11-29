@@ -349,30 +349,43 @@ function DiveBar:BuildState()
 		progressSwing[swings[i]] = self:SwingProgress(swings[i])
 	end
 	local mirrors = self.mirrors or {}
-	local showTimers = self.ShowTimerRows(profile, #mirrors)
+	local flight = self.FlightMirror and self:FlightMirror()
+	local timerCount = #mirrors
+	if flight then
+		timerCount = timerCount + 1
+	end
+	local showTimers = self.ShowTimerRows(profile, timerCount)
 	local timers = {}
 	local timerProgress = {}
 	local timerMeta = {}
 	if showTimers then
-		if #mirrors == 0 then
+		local function addTimer(entry)
+			if #timers >= 4 or not entry or not entry.name then
+				return
+			end
+			timers[#timers + 1] = entry.name
+			local fraction = 0
+			if entry.max and entry.max > 0 and entry.value then
+				fraction = entry.value / entry.max
+			end
+			if fraction < 0 then
+				fraction = 0
+			elseif fraction > 1 then
+				fraction = 1
+			end
+			timerProgress[entry.name] = fraction
+			timerMeta[entry.name] = entry
+		end
+		if flight then
+			addTimer(flight)
+		end
+		if #mirrors == 0 and not flight then
 			timers[1] = "idle"
 			timerProgress.idle = 0
 			timerMeta.idle = { label = "", value = 0, max = 0 }
 		else
 			for i = 1, #mirrors do
-				local mirror = mirrors[i]
-				timers[#timers + 1] = mirror.name
-				local fraction = 0
-				if mirror.max and mirror.max > 0 and mirror.value then
-					fraction = mirror.value / mirror.max
-				end
-				if fraction < 0 then
-					fraction = 0
-				elseif fraction > 1 then
-					fraction = 1
-				end
-				timerProgress[mirror.name] = fraction
-				timerMeta[mirror.name] = mirror
+				addTimer(mirrors[i])
 			end
 		end
 	end
@@ -499,7 +512,8 @@ function DiveBar:PlayDemo(state, now, opts)
 			table.insert(swings, 1, "melee")
 		end
 	end
-	if breath and opts.timers and #(self.mirrors or {}) == 0 then
+	-- A real flight keeps the row. The breath beat only plays when nothing else is timing.
+	if breath and opts.timers and #(self.mirrors or {}) == 0 and not (state.timerMeta and state.timerMeta.FLIGHT) then
 		state.timers = { "BREATH" }
 		state.timerProgress = { BREATH = breath / BREATH_TIME }
 		state.timerMeta = { BREATH = { label = BREATH_LABEL or "Breath", value = breath, max = BREATH_TIME } }
@@ -572,6 +586,9 @@ function DiveBar:NeedsTick()
 	if self.profile and self.Demoing(self.profile) then
 		return true
 	end
+	if self.flight then
+		return true
+	end
 	local timers = self.timers
 	if not timers then
 		return false
@@ -592,12 +609,13 @@ function DiveBar:Tick(elapsed)
 	if self.AdvanceSwing then
 		self:AdvanceSwing(elapsed)
 	end
+	local flightChanged = self.PollFlight and self:PollFlight()
 	local mirrorsChanged = self.PollMirrors and self:PollMirrors()
 	local changed = self:ResolveCast() or self:PollCast()
 	local state = self:BuildState()
 	local watching = self.profile and (not self.profile.alwaysShow or self.Demoing(self.profile))
 	local folded = watching and self:LayoutKey(state) ~= self.layoutKey
-	if changed or folded or mirrorsChanged then
+	if changed or folded or mirrorsChanged or flightChanged then
 		self:Refresh()
 	elseif self.bar and self.profile then
 		self:Paint(self.bar, state, self:Theme(), self.profile, self.profile.width)
@@ -709,6 +727,9 @@ function DiveBar:OnPlayerReady()
 	self:ReadCombat()
 	if self.ReadMirrors then
 		self:ReadMirrors()
+	end
+	if self.ResumeFlight then
+		self:ResumeFlight()
 	end
 	self:EnsureCast()
 	if not self:ReadActiveCast() and self.cast.mode ~= "interrupt" then

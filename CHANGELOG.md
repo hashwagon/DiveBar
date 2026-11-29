@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+- Flight paths: the timer row names where you're headed and counts down the time left. It leaves when you land.
+- On WoW Forever the time comes from the flight path, and the Frequent Flier perk is taken into account. A route with no time yet counts up, and that flight is remembered. Reloading in the air keeps the timer.
+
 ## 1.6.1
 
 - Experience: the filled XP is purple, and rested XP extends past it in blue.

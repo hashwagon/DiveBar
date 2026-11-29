@@ -806,7 +806,7 @@ function DiveBar:BuildBar(globalName, parent, interactive)
 	end
 
 	bar.timer = {}
-	for i = 1, 3 do
+	for i = 1, 4 do
 		local row = MakeRow(bar.inner)
 		row.fill = MakeFill(row.trough)
 		row.overlay = CreateFrame("Frame", nil, row.trough)
@@ -820,6 +820,7 @@ function DiveBar:BuildBar(globalName, parent, interactive)
 		row.time:SetJustifyH("RIGHT")
 		row.time:SetWordWrap(false)
 		row.time:SetPoint("RIGHT", row.overlay, "RIGHT", -6, 0)
+		row.label:SetPoint("RIGHT", row.time, "LEFT", -8, 0)
 		row:Hide()
 		bar.timer[i] = row
 	end
@@ -1269,8 +1270,26 @@ function DiveBar:Paint(bar, state, theme, profile, width)
 			end
 			local remain = tonumber(meta.value)
 			if remain and remain >= 0 and key ~= "idle" then
-				local whole = math.floor(remain + 0.5)
-				row.time:SetText(string.format("%d:%02d", math.floor(whole / 60), whole % 60))
+				local whole
+				if meta.flight then
+					if meta.up then
+						whole = math.floor(remain)
+					else
+						whole = math.ceil(remain - 0.001)
+					end
+				else
+					whole = math.floor(remain + 0.5)
+				end
+				if whole < 0 then
+					whole = 0
+				end
+				local text = string.format("%d:%02d", math.floor(whole / 60), whole % 60)
+				if meta.over then
+					text = "+" .. text
+				elseif meta.about then
+					text = "~" .. text
+				end
+				row.time:SetText(text)
 				row.time:Show()
 			else
 				row.time:Hide()
