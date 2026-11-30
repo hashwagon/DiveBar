@@ -1,4 +1,4 @@
--- Minimap button. Left click opens options, right click hides it, drag moves it.
+-- Minimap button. Click opens options, drag moves it.
 
 DiveBar = DiveBar or {}
 
@@ -19,7 +19,7 @@ function DiveBar:CreateMinimap()
 	button:SetSize(31, 31)
 	button:SetFrameStrata("MEDIUM")
 	button:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 8)
-	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	button:RegisterForClicks("LeftButtonUp")
 	button:RegisterForDrag("LeftButton")
 	button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
@@ -33,14 +33,7 @@ function DiveBar:CreateMinimap()
 	border:SetSize(54, 54)
 	border:SetPoint("TOPLEFT")
 
-	button:SetScript("OnClick", function(_, mouse)
-		if mouse == "RightButton" then
-			DiveBar.db.minimap.hide = true
-			DiveBar:UpdateMinimap()
-			DiveBar:SyncOptions()
-			DiveBar:Print("Minimap button hidden. /divebar minimap shows it again.")
-			return
-		end
+	button:SetScript("OnClick", function()
 		DiveBar:ToggleOptions()
 	end)
 	button:SetScript("OnDragStart", function(self)
@@ -61,10 +54,9 @@ function DiveBar:CreateMinimap()
 	end)
 	button:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine("Dive Bar", 1, 0.824, 0)
-		GameTooltip:AddLine("Left-click: options", 1, 1, 1)
-		GameTooltip:AddLine("Right-click: hide", 1, 1, 1)
-		GameTooltip:AddLine("Drag: move around the minimap", 1, 1, 1)
+		GameTooltip:SetText("Dive Bar", 1, 0.82, 0)
+		GameTooltip:AddLine("|cffffd200Click|r to open options", 1, 1, 1)
+		GameTooltip:AddLine("|cffffd200Drag|r to move", 1, 1, 1)
 		GameTooltip:Show()
 	end)
 	button:SetScript("OnLeave", function()

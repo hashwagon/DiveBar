@@ -867,7 +867,7 @@ function DiveBar:BuildOptionSections(body)
 		local blizz = Check(row, "Hide default", function(value)
 			DiveBar.profile[flag] = not value
 			DiveBar:ApplySuppression()
-		end, "Checked: hides the game's default " .. defaultName[feature] .. ".\nUnchecked: shows it, using your Edit Mode setting.\nTakes effect after a reload.")
+		end, "Checked: hides the game's default " .. defaultName[feature] .. ".\nUnchecked: shows it, using your Edit Mode setting.\nTakes effect right away.")
 		blizz:SetPoint("TOPLEFT", 104, -2)
 		blizz.Refresh = function()
 			blizz:SetChecked(not DiveBar.profile[flag])
@@ -1907,29 +1907,8 @@ function DiveBar:CreateOptions()
 	self:BuildOptionSections(body)
 	self:LayoutOptions()
 	UpdateScroll()
-	-- Edit Mode applies a saved layout only when the UI loads, so a changed
-	-- Hide default box needs a reload before the game's bar follows it.
-	local shownOnOpen = {}
-	local function HideFlagsChanged()
-		local missing = DiveBar.blizzMissing
-		if not missing or not DiveBar.profile then
-			return false
-		end
-		for i = 1, #DiveBar.FEATURE_LIST do
-			local feature = DiveBar.FEATURE_LIST[i]
-			local shown = DiveBar.profile[DiveBar.BLIZZARD_FLAG[feature]] and true or false
-			if not missing[feature] and shownOnOpen[feature] ~= shown then
-				return true
-			end
-		end
-		return false
-	end
 	panel:SetScript("OnShow", function()
 		HideMenu()
-		for i = 1, #DiveBar.FEATURE_LIST do
-			local feature = DiveBar.FEATURE_LIST[i]
-			shownOnOpen[feature] = DiveBar.profile[DiveBar.BLIZZARD_FLAG[feature]] and true or false
-		end
 		DiveBar:SyncOptions()
 		DiveBar:Refresh()
 		UpdateScroll()
@@ -1941,7 +1920,10 @@ function DiveBar:CreateOptions()
 			DiveBar.profile.demo = false
 			DiveBar:Refresh()
 		end
-		if HideFlagsChanged() then
+		-- Most Hide default changes apply immediately. A reload is asked for
+		-- only when the game will not show the change until the UI loads again.
+		if DiveBar.blizzReload then
+			DiveBar.blizzReload = nil
 			StaticPopup_Show("DIVEBAR_RELOAD")
 		end
 	end)

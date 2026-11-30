@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.2
+
+- Experience: the tooltip is a short set of rows for level, progress, rested XP, ready quests, and the session. Shift-click the XP bar or the time-to-level badge to reset gained XP, XP per hour, time to level, and the kill average together.
+- Minimap button: right-click no longer hides it. Hovering it offers Click to open options and Drag to move. The Minimap button checkbox and /divebar minimap still show or hide it.
+- XP badge: the time chip is drawn with the frame, so the bar above no longer covers its top, and it leaves when the experience row does.
+- Hide default: the game's cast bar, timers, swing timer, and experience bar follow the checkbox right away. They come back while Edit Mode is open. Closing the options window no longer asks for a reload.
+
 ## 1.7.1
 
 - Flight paths: the timer row names where you're headed and counts down the time left. It leaves when you land.

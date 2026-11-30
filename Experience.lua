@@ -2,16 +2,19 @@
 -- Completed quests add a yellow extension from the same point. The shorter
 -- of rested and quest XP is drawn above the other. The quest total is the
 -- reward the log reports, which can differ a little from the turn-in.
--- Hovering that row shows a classic experience tooltip. Secret numbers are left off the line.
--- Below it are session figures: XP per hour, time to level and kills to level. They reset on reload or /divebar xpreset.
+-- Hovering that row shows the experience tooltip. Secret numbers are left off the line.
+-- Below it are session figures: gained, XP per hour, time to level and kills to level.
+-- They reset together on reload, /divebar xpreset, or shift-click on the bar or the time badge.
 -- The tooltip stays hidden while the player is in combat.
 
 DiveBar = DiveBar or {}
 
 local GOLD = { 1, 0.824, 0 }
 local WHITE = { 1, 1, 1 }
-local RESTING = { 0.1, 1, 0.1 }
+local GREEN = { 0.1, 1, 0.1 }
 local QUEST = { 1, 0.82, 0 }
+local RESTED = { 0.55, 0.78, 1 }
+local HINT = { 0.6, 0.6, 0.6 }
 
 local function Secret(value)
 	return issecretvalue and issecretvalue(value) and true or false
@@ -89,6 +92,23 @@ end
 
 local function Line(text, color)
 	return { text = text, r = color[1], g = color[2], b = color[3] }
+end
+
+local function Pair(left, right, leftColor, rightColor)
+	return {
+		left = left,
+		right = right,
+		r = leftColor[1],
+		g = leftColor[2],
+		b = leftColor[3],
+		rr = rightColor[1],
+		rg = rightColor[2],
+		rb = rightColor[3],
+	}
+end
+
+local function Blank()
+	return Line(" ", WHITE)
 end
 
 -- Session tracking follows Titan XP: gains are summed across level-ups from the
@@ -291,6 +311,21 @@ function DiveBar.XPBadgeOffset(filled, chipW, troughW, shadow)
 	return x
 end
 
+-- How far the chip's top sits above the trough's top.
+-- A center anchor leaves a half pixel when the heights differ by an odd number
+-- of screen pixels, and the client snaps that downward so the chip hangs under
+-- the bar. The leftover pixel goes above the bar, on the trough's pixel grid.
+function DiveBar.XPBadgeTop(height, troughH, px)
+	px = tonumber(px) or 1
+	if px <= 0 then
+		px = 1
+	end
+	local extra = (tonumber(height) or 0) - (tonumber(troughH) or 0)
+	local pixels = math.floor(extra / px + 0.5)
+	local up = math.ceil(pixels / 2)
+	return up * px
+end
+
 function DiveBar:XPBadgeText()
 	local profile = self.profile
 	local session = self.xpSession
@@ -361,7 +396,9 @@ end
 function DiveBar.XPTooltipLines(info)
 	local lines = {}
 	if info.level ~= nil then
-		lines[#lines + 1] = Line(string.format("Level %d Experience", math.floor(info.level)), GOLD)
+		lines[#lines + 1] = Line(string.format("Level %d", math.floor(info.level)), GOLD)
+	else
+		lines[#lines + 1] = Line("Experience", GOLD)
 	end
 	local current = info.current
 	local maxXP = info.maxXP
@@ -369,85 +406,97 @@ function DiveBar.XPTooltipLines(info)
 		current = 0
 	end
 	if current ~= nil and maxXP ~= nil and maxXP > 0 then
-		lines[#lines + 1] = Line(string.format(
-			"%s / %s (%s)",
-			FormatNumber(current),
-			FormatNumber(maxXP),
-			FormatPercent(current, maxXP)
-		), WHITE)
+		lines[#lines + 1] = Pair(
+			string.format("%s / %s", FormatNumber(current), FormatNumber(maxXP)),
+			FormatPercent(current, maxXP),
+			WHITE,
+			GOLD
+		)
 		local remain = maxXP - current
 		if remain < 0 then
 			remain = 0
 		end
-		lines[#lines + 1] = Line(string.format("%s XP remaining", FormatNumber(remain)), WHITE)
+		lines[#lines + 1] = Pair("Remaining", FormatNumber(remain), GOLD, WHITE)
 	end
 	local restedKnown = info.restedKnown and true or false
 	local rested = info.rested
 	if restedKnown and rested ~= nil and rested > 0 then
-		lines[#lines + 1] = Line(string.format("Rested XP: %s", FormatNumber(rested)), WHITE)
+		lines[#lines + 1] = Pair("Rested", FormatNumber(rested), RESTED, WHITE)
+	end
+	if info.resting then
+		lines[#lines + 1] = Line("Resting", GREEN)
 	end
 	if info.quest ~= nil and info.quest > 0 then
+		lines[#lines + 1] = Blank()
 		local head = "Quests ready"
 		local ready = tonumber(info.questCount)
 		if ready and ready > 0 then
 			ready = math.floor(ready)
 			head = ready == 1 and "1 quest ready" or string.format("%d quests ready", ready)
 		end
-		local share
+		local reward = "~" .. FormatNumber(info.quest) .. " XP"
 		if maxXP ~= nil and maxXP > 0 and info.quest < maxXP then
-			share = FormatPercent(info.quest, maxXP)
+			reward = string.format("%s (%s)", reward, FormatPercent(info.quest, maxXP))
 		end
-		local summary = string.format("%s: ~%s XP", head, FormatNumber(info.quest))
-		if share then
-			summary = string.format("%s (%s)", summary, share)
-		end
-		lines[#lines + 1] = Line(summary, QUEST)
+		lines[#lines + 1] = Pair(head, reward, QUEST, WHITE)
 		if current ~= nil and maxXP ~= nil and maxXP > 0 then
 			local after = current + info.quest
+			local outcome
 			if after >= maxXP then
 				local over = after - maxXP
 				if over > 0 then
-					lines[#lines + 1] = Line(string.format("After turn-in: level up (~%s XP over)", FormatNumber(over)), QUEST)
+					outcome = string.format("Level up, ~%s XP over", FormatNumber(over))
 				else
-					lines[#lines + 1] = Line("After turn-in: level up", QUEST)
+					outcome = "Level up"
 				end
 			else
-				lines[#lines + 1] = Line(string.format(
-					"After turn-in: %s / %s (%s)",
+				outcome = string.format(
+					"%s / %s (%s)",
 					FormatNumber(after),
 					FormatNumber(maxXP),
 					FormatPercent(after, maxXP)
-				), QUEST)
+				)
 			end
+			lines[#lines + 1] = Pair("After turn-in", outcome, QUEST, WHITE)
 		end
-	end
-	if info.resting then
-		lines[#lines + 1] = Line("Resting", RESTING)
 	end
 	local session = info.session
 	if session then
-		lines[#lines + 1] = Line(" ", WHITE)
-		lines[#lines + 1] = Line(string.format(
-			"This session: %s XP in %s",
-			FormatNumber(session.gained),
-			FormatDuration(session.elapsed)
-		), WHITE)
-		if session.rate then
-			lines[#lines + 1] = Line(string.format("XP per hour: %s", FormatNumber(session.rate)), WHITE)
+		lines[#lines + 1] = Blank()
+		lines[#lines + 1] = Line("Session", GOLD)
+		local gained = session.gained or 0
+		local elapsed = session.elapsed or 0
+		local fresh = gained <= 0 and not session.lastKill and elapsed < 60
+		if fresh then
+			lines[#lines + 1] = Line("No experience yet", WHITE)
+		else
+			local summary = string.format("%s XP", FormatNumber(gained))
+			if elapsed >= 60 then
+				summary = string.format("%s in %s", summary, FormatDuration(elapsed))
+			end
+			lines[#lines + 1] = Pair("Gained", summary, GOLD, WHITE)
+			if session.rate and session.rate > 0 then
+				lines[#lines + 1] = Pair("XP per hour", FormatNumber(session.rate), GOLD, WHITE)
+			end
+			if session.toLevel then
+				lines[#lines + 1] = Pair("Time to level", FormatDuration(session.toLevel), GOLD, WHITE)
+			end
+			if session.lastKill then
+				lines[#lines + 1] = Pair("Last kill", FormatNumber(session.lastKill) .. " XP", GOLD, WHITE)
+			end
+			if session.killsToLevel then
+				lines[#lines + 1] = Pair(
+					"Kills to level",
+					string.format("~%s (%s XP avg)", FormatNumber(session.killsToLevel), FormatNumber(session.averageKill)),
+					GOLD,
+					WHITE
+				)
+			end
 		end
-		if session.toLevel then
-			lines[#lines + 1] = Line(string.format("Time to level: %s", FormatDuration(session.toLevel)), WHITE)
-		end
-		if session.lastKill then
-			lines[#lines + 1] = Line(string.format("Last kill: %s XP", FormatNumber(session.lastKill)), WHITE)
-		end
-		if session.killsToLevel then
-			lines[#lines + 1] = Line(string.format(
-				"Kills to level: ~%s (%s XP average)",
-				FormatNumber(session.killsToLevel),
-				FormatNumber(session.averageKill)
-			), WHITE)
-		end
+	end
+	if #lines > 0 then
+		lines[#lines + 1] = Blank()
+		lines[#lines + 1] = Line("|cffffd200Shift-click|r to reset session data", HINT)
 	end
 	return lines
 end
@@ -517,8 +566,85 @@ function DiveBar:TrackXPSession(level, current, maxXP)
 end
 
 function DiveBar:ResetXPSession()
+	-- Drop gained XP, the clock, the rate, and the recent-kill average together.
 	self.xpSession = nil
+	local row = self.bar and self.bar.xp
+	if row then
+		row.badgeText = nil
+	end
 	self:ReadXP()
+	if self.Refresh then
+		self:Refresh()
+	end
+end
+
+function DiveBar:ShiftResetXP()
+	self:ResetXPSession()
+	self:Print("Experience session reset.")
+end
+
+function DiveBar:OverExperience(bar)
+	bar = bar or self.bar
+	if not bar or not self.CursorOver then
+		return false
+	end
+	if self:CursorOver(bar.xp) then
+		return true
+	end
+	local badge = bar.xp and bar.xp.badge
+	return badge and self:CursorOver(badge) or false
+end
+
+-- Shift-click clears every session calculation. A plain drag still moves the frame.
+function DiveBar:BindExperienceClick(frame)
+	if not frame or frame.xpResetBound then
+		return
+	end
+	frame.xpResetBound = true
+	frame:EnableMouse(true)
+	if frame.SetMouseClickEnabled then
+		frame:SetMouseClickEnabled(true)
+	end
+	if frame.SetMouseMotionEnabled then
+		frame:SetMouseMotionEnabled(true)
+	end
+	if frame.RegisterForDrag then
+		frame:RegisterForDrag("LeftButton")
+	end
+	frame:SetScript("OnMouseDown", function(self, button)
+		self.resetClick = button == "LeftButton" and type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
+	end)
+	frame:SetScript("OnDragStart", function(self)
+		if self.resetClick or (type(IsShiftKeyDown) == "function" and IsShiftKeyDown()) then
+			return
+		end
+		local bar = DiveBar.bar
+		local profile = DiveBar.profile
+		if not bar or not profile or profile.lock or DiveBar.dragging then
+			return
+		end
+		DiveBar.dragging = true
+		bar:StartMoving()
+	end)
+	frame:SetScript("OnDragStop", function()
+		if not DiveBar.dragging or not DiveBar.bar then
+			return
+		end
+		DiveBar.bar:StopMovingOrSizing()
+		DiveBar.dragging = false
+		DiveBar:SaveAnchor()
+	end)
+	frame:SetScript("OnMouseUp", function(self, button)
+		if button ~= "LeftButton" or not self.resetClick then
+			self.resetClick = false
+			return
+		end
+		self.resetClick = false
+		if type(IsShiftKeyDown) ~= "function" or not IsShiftKeyDown() then
+			return
+		end
+		DiveBar:ShiftResetXP()
+	end)
 end
 
 function DiveBar:OnXPGainMessage(message)
@@ -886,11 +1012,25 @@ function DiveBar:ShowXPTooltip(row)
 		GameTooltip:SetOwner(row, "ANCHOR_NONE")
 	end
 	GameTooltip:ClearLines()
-	self:AnchorXPTooltip(row)
-	for i = 1, #lines do
-		local line = lines[i]
-		GameTooltip:AddLine(line.text, line.r, line.g, line.b, false)
+	local startAt = 1
+	local head = lines[1]
+	if head and not head.left and GameTooltip.SetText then
+		GameTooltip:SetText(head.text, head.r, head.g, head.b)
+		startAt = 2
 	end
+	for i = startAt, #lines do
+		local line = lines[i]
+		if line.left then
+			if GameTooltip.AddDoubleLine then
+				GameTooltip:AddDoubleLine(line.left, line.right, line.r, line.g, line.b, line.rr, line.rg, line.rb)
+			else
+				GameTooltip:AddLine(line.left .. "  " .. line.right, line.r, line.g, line.b, false)
+			end
+		else
+			GameTooltip:AddLine(line.text, line.r, line.g, line.b, false)
+		end
+	end
+	self:AnchorXPTooltip(row)
 	GameTooltip:Show()
 end
 
@@ -928,16 +1068,13 @@ function DiveBar:PollXPTooltip()
 	if not row or not row.tipBound or row.xpMotion then
 		return
 	end
+	local over = row:IsShown() and (self:CursorOver(row) or self:CursorOver(row.badge))
 	if self:InCombat() then
-		if row:IsShown() and self:CursorOver(row) then
-			row.xpHover = true
-		else
-			row.xpHover = false
-		end
+		row.xpHover = over and true or false
 		self:HideXPTooltip(row)
 		return
 	end
-	if row:IsShown() and self:CursorOver(row) then
+	if over then
 		row.xpHover = true
 		if not self:TooltipOwned(row) then
 			self:ShowXPTooltip(row)
@@ -964,41 +1101,46 @@ function DiveBar:BindXPTooltip(bar)
 		self.xpHover = false
 		DiveBar:HideXPTooltip(self)
 	end)
-	-- A cover over the fill takes the hover. Clicks pass through to the bar, which stays the drag target.
+	local function StillOver()
+		return DiveBar:CursorOver(row) or DiveBar:CursorOver(row.badge)
+	end
+	local function ShowTip()
+		row.xpHover = true
+		DiveBar:ShowXPTooltip(row)
+	end
+	local function HideTip()
+		if DiveBar.keepXPTooltip or StillOver() then
+			return
+		end
+		row.xpHover = false
+		DiveBar:HideXPTooltip(row)
+	end
+	-- A cover over the fill takes the hover. The time badge sits above that
+	-- row, so it takes its own clicks. Shift-click on either clears the session.
 	if row.SetMouseClickEnabled and row.SetMouseMotionEnabled and type(CreateFrame) == "function" then
 		local hover = CreateFrame("Frame", nil, row)
 		hover:SetAllPoints(row)
 		row.hover = hover
 		row.xpMotion = true
-		hover:EnableMouse(true)
-		hover:SetMouseClickEnabled(false)
-		hover:SetMouseMotionEnabled(true)
-		if hover.SetPassThroughButtons then
-			hover:SetPassThroughButtons("LeftButton", "RightButton", "MiddleButton")
-		end
 		if hover.SetFrameLevel and row.GetFrameLevel then
 			hover:SetFrameLevel((row:GetFrameLevel() or 0) + 5)
 		end
-		hover:SetScript("OnEnter", function()
-			row.xpHover = true
-			DiveBar:ShowXPTooltip(row)
-		end)
-		hover:SetScript("OnLeave", function()
-			if DiveBar.keepXPTooltip then
-				return
-			end
-			row.xpHover = false
-			DiveBar:HideXPTooltip(row)
-		end)
-		return
+		self:BindExperienceClick(hover)
+		hover:SetScript("OnEnter", ShowTip)
+		hover:SetScript("OnLeave", HideTip)
+	else
+		row:EnableMouse(false)
+		if not self.xpWatch and type(CreateFrame) == "function" then
+			local watch = CreateFrame("Frame")
+			self.xpWatch = watch
+			watch:SetScript("OnUpdate", function()
+				DiveBar:PollXPTooltip()
+			end)
+		end
 	end
-	row:EnableMouse(false)
-	if self.xpWatch or type(CreateFrame) ~= "function" then
-		return
+	if row.badge then
+		self:BindExperienceClick(row.badge)
+		row.badge:SetScript("OnEnter", ShowTip)
+		row.badge:SetScript("OnLeave", HideTip)
 	end
-	local watch = CreateFrame("Frame")
-	self.xpWatch = watch
-	watch:SetScript("OnUpdate", function()
-		DiveBar:PollXPTooltip()
-	end)
 end

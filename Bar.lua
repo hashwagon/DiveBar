@@ -637,16 +637,40 @@ function DiveBar:CreateBars()
 	self.bar:EnableMouse(true)
 	self.bar:RegisterForDrag("LeftButton")
 	self.bar:SetScript("OnDragStart", function(bar)
+		-- Shift-click on the experience row or its time badge resets instead of moving the frame.
+		if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and DiveBar.OverExperience and DiveBar:OverExperience(bar) then
+			return
+		end
 		if DiveBar.profile.lock or DiveBar.dragging then
 			return
 		end
+		bar.didDrag = true
 		DiveBar.dragging = true
 		bar:StartMoving()
 	end)
 	self.bar:SetScript("OnDragStop", function(bar)
+		if not DiveBar.dragging then
+			return
+		end
 		bar:StopMovingOrSizing()
 		DiveBar.dragging = false
 		DiveBar:SaveAnchor()
+	end)
+	self.bar:SetScript("OnMouseUp", function(bar, button)
+		local dragged = bar.didDrag or DiveBar.dragging
+		bar.didDrag = false
+		if dragged or button ~= "LeftButton" then
+			return
+		end
+		if bar.xp and bar.xp.xpMotion then
+			return
+		end
+		if type(IsShiftKeyDown) ~= "function" or not IsShiftKeyDown() then
+			return
+		end
+		if DiveBar.OverExperience and DiveBar:OverExperience(bar) then
+			DiveBar:ShiftResetXP()
+		end
 	end)
 	self:CreateLockButton(self.bar)
 end
@@ -1046,6 +1070,10 @@ function DiveBar:Place(bar, state, theme, profile, width)
 		bar.timer[i]:Hide()
 	end
 	bar.xp:Hide()
+	-- The time chip is parented to the frame, not the row, so hiding the row does not hide it.
+	if bar.xp.badge then
+		bar.xp.badge:Hide()
+	end
 
 	local top = margin
 	local tops = {}
@@ -1400,6 +1428,11 @@ function DiveBar:PaintLevelTime(bar, row, text, filled, troughW, profile, theme,
 	local px = OnePixel(badge)
 	width = Snap(width, px)
 	height = Snap(height, px)
+	-- The chip hangs over the bar above it. A child of the experience row is
+	-- painted with that row, so the bar above covers its top and the chip looks low.
+	if badge:GetParent() ~= bar then
+		badge:SetParent(bar)
+	end
 	local badgeLevel = (bar:GetFrameLevel() or 0) + 21
 	badge:SetFrameLevel(badgeLevel)
 	badge:SetSize(width, height)
@@ -1409,7 +1442,12 @@ function DiveBar:PaintLevelTime(bar, row, text, filled, troughW, profile, theme,
 	-- The tooltip line starts after its soft shadow; a band starts at the edge.
 	local shadow = holder.band and 0 or rim * self.BORDER_SHADOW
 	local offset = self.XPBadgeOffset(filled, width, troughW, shadow)
-	badge:SetPoint("LEFT", row.trough, "LEFT", offset, 0)
+	local troughH = row.trough:GetHeight() or 0
+	if troughH > 0 then
+		badge:SetPoint("TOPLEFT", row.trough, "TOPLEFT", offset, self.XPBadgeTop(height, troughH, px))
+	else
+		badge:SetPoint("LEFT", row.trough, "LEFT", offset, 0)
+	end
 	PlaceBadgeFill(badge, rim, rounded)
 	PlaceBorder(badge, rim, rounded, true)
 	PaintBorder(holder, theme, holder.skin == "solid" and 1 or 0.85)
