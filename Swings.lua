@@ -145,15 +145,25 @@ local function ItemFacts(item)
 	return nil, false
 end
 
+-- The fourth return marks each speed that could not be read. A secret value
+-- stays missed. A plain nil was read, and for the off hand that means no second swing.
 function DiveBar:AttackSpeeds()
+	local missed = { main = true, off = true, ranged = true }
 	if type(UnitAttackSpeed) ~= "function" then
-		return nil, nil, nil
+		return nil, nil, nil, missed
 	end
 	local ok, main, off, ranged = pcall(UnitAttackSpeed, "player")
 	if not ok then
-		return nil, nil, nil
+		return nil, nil, nil, missed
 	end
-	return PlainNumber(main), PlainNumber(off), PlainNumber(ranged)
+	local function read(value, key)
+		if Secret(value) then
+			return nil
+		end
+		missed[key] = false
+		return PlainNumber(value)
+	end
+	return read(main, "main"), read(off, "off"), read(ranged, "ranged"), missed
 end
 
 function DiveBar:ReadGear()
@@ -164,7 +174,8 @@ function DiveBar:ReadGear()
 	if mainMiss or offMiss or rangedMiss then
 		return
 	end
-	local mainSpeed, offSpeed, rangedSpeed = self:AttackSpeeds()
+	local mainSpeed, offSpeed, rangedSpeed, missed = self:AttackSpeeds()
+	missed = missed or {}
 	local mainKind, mainTwo = ItemFacts(mainID)
 	local offKind, offTwo = ItemFacts(offID)
 	local rangedKind = ItemFacts(rangedID)
@@ -177,18 +188,20 @@ function DiveBar:ReadGear()
 	end
 
 	if mainKind == nil then
-		mainKind = (mainSpeed and mainSpeed > 0) and "melee" or "none"
+		if missed.main and self:HasRow("melee") then
+			mainKind = "melee"
+		elseif missed.main then
+			mainKind = "none"
+		else
+			mainKind = (mainSpeed and mainSpeed > 0) and "melee" or "none"
+		end
 	elseif mainKind == "empty" then
 		mainKind = "unarmed"
 	end
 
-	-- One off-hand bar only when the game reports a second swing speed.
-	-- A two-hander, a shield, and empty hands do not.
-	if twoHand or not (offSpeed and offSpeed > 0) then
-		offKind = "none"
-	else
-		offKind = "melee"
-	end
+	-- A two-hander, a shield, and empty hands have no second swing.
+	-- A secret off-hand speed must not drop a one-hand pair.
+	offKind = self.OffHandKind(offKind, offSpeed, missed.off, self:HasRow("off"), twoHand)
 
 	if rangedKind == nil or rangedKind == "empty" or rangedKind == "none" then
 		if not (rangedSpeed and rangedSpeed > 0) and type(UnitRangedDamage) == "function" then
@@ -198,14 +211,58 @@ function DiveBar:ReadGear()
 			end
 		end
 		-- Forever reports the bow on UnitAttackSpeed's third value, even with a two-hander equipped.
+		-- A secret read must not drop a row while the item is still unknown.
 		if rangedSpeed and rangedSpeed > 0 then
+			rangedKind = "shot"
+		elseif rangedKind == nil and missed.ranged and self:HasRow("wand") then
+			rangedKind = "wand"
+		elseif rangedKind == nil and missed.ranged and self:HasRow("shot") then
 			rangedKind = "shot"
 		else
 			rangedKind = "none"
 		end
 	end
 
+	self.gearTwoHand = twoHand and true or false
 	self.equipped = self.RowsFromGear(mainKind, offKind, rangedKind, twoHand)
+end
+
+-- A swing is proof of that hand. Speed may be secret for the whole fight,
+-- so the row cannot wait for UnitAttackSpeed.
+function DiveBar:RememberSwingRow(key)
+	self:EnsureTimers()
+	if key ~= "melee" and key ~= "off" then
+		return
+	end
+	if key == "off" and self.gearTwoHand then
+		return
+	end
+	if self:HasRow(key) and (key ~= "off" or self:HasRow("melee")) then
+		return
+	end
+	local rows = {}
+	local function add(name)
+		for i = 1, #rows do
+			if rows[i] == name then
+				return
+			end
+		end
+		rows[#rows + 1] = name
+	end
+	local source = self.equipped or {}
+	if key == "melee" or key == "off" or self:HasRow("melee") then
+		add("melee")
+	end
+	if key == "off" or self:HasRow("off") then
+		add("off")
+	end
+	for i = 1, #source do
+		local name = source[i]
+		if name ~= "melee" and name ~= "off" then
+			add(name)
+		end
+	end
+	self.equipped = rows
 end
 
 function DiveBar:GetVisibleSwingKeys()
@@ -236,16 +293,25 @@ end
 
 function DiveBar:UpdateSpeeds()
 	self:EnsureTimers()
-	local main, off, ranged = self:AttackSpeeds()
-	self:RetargetSpeed(self.timers.melee, main)
-	self:RetargetSpeed(self.timers.off, off)
-	if not (ranged and ranged > 0) and type(UnitRangedDamage) == "function" then
+	local main, off, ranged, missed = self:AttackSpeeds()
+	missed = missed or {}
+	-- An unreadable speed used to clear the timer, so the fill snapped empty
+	-- on every haste change while stats were restricted.
+	if not missed.main then
+		self:RetargetSpeed(self.timers.melee, main)
+	end
+	if not missed.off then
+		self:RetargetSpeed(self.timers.off, off)
+	end
+	if not (ranged and ranged > 0) and not missed.ranged and type(UnitRangedDamage) == "function" then
 		local ok, speed = pcall(UnitRangedDamage, "player")
-		if ok then
+		if ok and not Secret(speed) then
 			ranged = PlainNumber(speed)
 		end
 	end
-	self:RetargetSpeed(self.timers.ranged, ranged)
+	if not missed.ranged or (ranged and ranged > 0) then
+		self:RetargetSpeed(self.timers.ranged, ranged)
+	end
 end
 
 function DiveBar:SpellIsCurrent(spellID, spellName)
@@ -585,6 +651,7 @@ function DiveBar:OnSwingEvent(duration, swingType)
 	end
 	if key ~= "ranged" then
 		self.repeating = false
+		self:RememberSwingRow(key)
 	end
 	-- The event duration is the whole bar, so the fill starts empty.
 	timer.speed = duration

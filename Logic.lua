@@ -482,6 +482,25 @@ function DiveBar.RowsFromGear(mainKind, offKind, rangedKind, twoHand)
 	return rows
 end
 
+-- Off-hand speed is secret while unit stats are restricted, and a secret read is
+-- not "no weapon". A plain nil or zero is. twoHand never has a second swing.
+-- hadOff keeps the row when the item cache is still cold.
+function DiveBar.OffHandKind(offKind, offSpeed, offUnread, hadOff, twoHand)
+	if twoHand then
+		return "none"
+	end
+	if offUnread then
+		if offKind == "melee" or (offKind == nil and hadOff) then
+			return "melee"
+		end
+		return "none"
+	end
+	if offSpeed and offSpeed > 0 then
+		return "melee"
+	end
+	return "none"
+end
+
 -- While consolidated, a bow takes the melee rows' place. Separate mode keeps every row.
 function DiveBar.DisplaySwingKeys(equipped, rangedActive, consolidate)
 	if consolidate == false then

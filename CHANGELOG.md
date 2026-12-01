@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.3
+
+- Swing timers: dual wielding two one-handers no longer drops a bar, or cuts the fill off, when attack speed can't be read in combat. Both hands stay up through haste changes. A shield, an empty off hand, and a two-hander still have no second swing.
+
 ## 1.7.2
 
 - Experience: the tooltip is a short set of rows for level, progress, rested XP, ready quests, and the session. Shift-click the XP bar or the time-to-level badge to reset gained XP, XP per hour, time to level, and the kill average together.
