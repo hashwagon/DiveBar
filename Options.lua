@@ -419,8 +419,9 @@ local function Dropdown(parent, width, itemsFn, get, apply)
 	return box
 end
 
--- The sticky preview: heading and tick boxes above the bar.
-local PREVIEW_TOP = 34
+-- The sticky preview: heading, then the tick boxes on their own row, then the bar.
+-- The extra row keeps a fifth bar clear of the Play button.
+local PREVIEW_TOP = 58
 local PREVIEW_BOTTOM = 6
 
 -- Compact layout. Sections lay out SECTION_W wide from x = 8; two columns of
@@ -841,12 +842,14 @@ function DiveBar:BuildOptionSections(body)
 		timers = "Breath, fatigue, Feign Death and flight paths.",
 		swings = "Melee, ranged and wand swings.",
 		xp = "Experience, rested XP and completed quest XP.",
+		rep = "The faction you are watching, in the game's reputation colors. Shows with experience, and on its own once that bar is gone.",
 	}
 	local defaultName = {
 		cast = "cast bar",
 		timers = "timer bars",
 		swings = "swing timer",
 		xp = "experience bar",
+		rep = "reputation bar",
 	}
 
 	for n = 1, #DiveBar.FEATURE_LIST do
@@ -1280,7 +1283,7 @@ function DiveBar:BuildOptionSections(body)
 	local styleLabel = Cream(xpHost, "Time to level")
 	styleLabel:SetPoint("TOPLEFT", 8, y - 4)
 	styleDrop:SetPoint("LEFT", styleLabel, "RIGHT", 12, 0)
-	Help(styleDrop, "Time to level", "Estimated time to level, shown where your experience ends. Shows an infinity sign until you earn XP this session.")
+	Help(styleDrop, "Time to level", "Estimated time to level, shown where your experience ends, and time to the next reputation rank on the reputation bar. Shows an infinity sign until this session gains experience or reputation.")
 	y = y - 32
 	local formatDrop = Dropdown(xpHost, 200, function()
 		return {
@@ -1363,6 +1366,34 @@ function DiveBar:BuildOptionSections(body)
 	self.xpBadgeHeight = badgeHeight
 	y = y - 58
 	xpHost:SetHeight(-y + 4)
+
+	local repHost = Host("rep")
+	self.detailHosts.rep = repHost
+	y = Header(repHost, "Reputation", -4)
+	local repHeight = Slider(repHost, "Height", 2, 40, 0.5, function()
+		return DiveBar.profile.xpHeight
+	end, function(value)
+		DiveBar.profile.xpHeight = math.floor(value * 2 + 0.5) / 2
+	end, function(value)
+		return string.format("%.1f", value)
+	end)
+	repHeight:SetPoint("TOPLEFT", 8, y)
+	Help(repHeight, "Height", "Same height as the experience bar. The two rows stay matched.")
+	local repPad = PaddingSlider(repHost, "xp", y)
+	Help(repPad, "Vertical padding", "Same padding as the experience bar. The two rows stay matched.")
+	y = y - 58
+	local repRate = Check(repHost, "Reputation per hour in tooltip", function(value)
+		DiveBar.profile.showRepRate = value
+		if DiveBar.RefreshRepTooltip then
+			DiveBar:RefreshRepTooltip()
+		end
+	end, "Adds session reputation, reputation per hour, and time to the next rank. The time badge uses Time to level in Experience. Shift-click either bar to reset both sessions.")
+	repRate:SetPoint("TOPLEFT", 4, y)
+	repRate.Refresh = function()
+		repRate:SetChecked(DiveBar.profile.showRepRate)
+	end
+	y = y - 34
+	repHost:SetHeight(-y + 4)
 
 	local profiles = Host(nil)
 	self.profileHost = profiles
@@ -1497,7 +1528,7 @@ function DiveBar:LayoutPreviewChecks()
 		if check then
 			local left = right - math.ceil(check.label:GetStringWidth() or 0) - 2 - 24
 			check:ClearAllPoints()
-			check:SetPoint("TOPLEFT", header, "TOPLEFT", left, 0)
+			check:SetPoint("TOPLEFT", header, "TOPLEFT", left, -24)
 			right = left - 10
 		end
 	end
@@ -1833,7 +1864,7 @@ function DiveBar:CreateOptions()
 	local previewLabel = GoldLabel(header, "Preview", 16)
 	previewLabel:SetPoint("TOPLEFT", 8, -4)
 	local previewLine = header:CreateTexture(nil, "ARTWORK")
-	previewLine:SetPoint("TOPLEFT", 8, -26)
+	previewLine:SetPoint("TOPLEFT", 8, -50)
 	previewLine:SetSize(SECTION_W, 1)
 	ColorTex(previewLine, 1, 0.82, 0, 0.4)
 	-- One width for both labels, so the button never jumps when it flips.
@@ -1847,7 +1878,7 @@ function DiveBar:CreateOptions()
 	demoW = math.max(64, demoW + 28)
 	demo:SetSize(demoW, 22)
 	demo:SetPoint("TOPLEFT", header, "TOPLEFT", 8 + math.ceil(previewLabel:GetStringWidth() or 60) + 12, -1)
-	Tooltip(demo, "Demo", "Loop sample casts, swings, timers and experience on your bars and in this preview, so you can see how each bar behaves.")
+	Tooltip(demo, "Demo", "Loop sample casts, swings, timers, experience and reputation on your bars and in this preview, so you can see how each bar behaves.")
 	demo:SetScript("OnClick", function()
 		DiveBar.profile.demo = not DiveBar.profile.demo
 		if PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then
@@ -1865,8 +1896,8 @@ function DiveBar:CreateOptions()
 	controls[#controls + 1] = demo
 	demo.Refresh()
 	self.previewChecks = {}
-	-- Short labels keep all four toggles on the one Preview row in the narrow header.
-	local previewLabels = { cast = "Cast", timers = "Timers", swings = "Swings", xp = "XP" }
+	-- Short labels. They sit on the row under the heading so five of them clear the Play button.
+	local previewLabels = { cast = "Cast", timers = "Timers", swings = "Swings", xp = "XP", rep = "Rep" }
 	for n = 1, #DiveBar.FEATURE_LIST do
 		local feature = DiveBar.FEATURE_LIST[n]
 		local check = Check(header, previewLabels[feature] or DiveBar.FEATURE_LABEL[feature], function(value)

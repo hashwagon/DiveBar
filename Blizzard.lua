@@ -1,4 +1,4 @@
--- Hides the game's cast bar, timer bars, swing timer, and experience bar
+-- Hides the game's cast bar, timer bars, swing timer, experience bar, and reputation bar
 -- while Dive Bar is drawing its own.
 -- Edit Mode replaces Hide, SetShown, SetPoint, SetScale, and ClearAllPoints
 -- on its frames. Calling those from an addon raises the blocked-action dialog,
@@ -150,10 +150,13 @@ local function Restore(frame)
 end
 
 local function Cloak(frame, feature)
+	-- The main status bar is experience while leveling and reputation at the cap,
+	-- so the hook has to read the feature from the latest sync.
+	frame.diveBarFeature = feature
 	if not frame.diveBarCloak and type(frame.HookScript) == "function" then
 		frame.diveBarCloak = true
 		frame:HookScript("OnShow", function(self)
-			if not DiveBar:WantsBlizzardHidden(feature) or DiveBar:BlizzardEditing() then
+			if not DiveBar:WantsBlizzardHidden(self.diveBarFeature) or DiveBar:BlizzardEditing() then
 				return
 			end
 			if InCombatLockdown and InCombatLockdown() then
@@ -184,7 +187,8 @@ local function Cloak(frame, feature)
 		return
 	end
 	-- An idle cast or mirror timer stays hidden until the game shows it.
-	if feature == "xp" or frame.timer then
+	-- Experience and reputation stay on screen, so they come back when shown again.
+	if feature == "xp" or feature == "rep" or frame.timer then
 		frame:Show()
 	end
 end
@@ -295,13 +299,40 @@ local function SwingFrames()
 	return list
 end
 
+-- At the level cap the main status bar is the watched reputation, not experience.
+function DiveBar:MainStatusFeature()
+	if type(UnitLevel) ~= "function" or type(GetMaxPlayerLevel) ~= "function" then
+		return "xp"
+	end
+	local okLevel, level = pcall(UnitLevel, "player")
+	local okCap, cap = pcall(GetMaxPlayerLevel)
+	if not okLevel or not okCap then
+		return "xp"
+	end
+	if issecretvalue and (issecretvalue(level) or issecretvalue(cap)) then
+		return "xp"
+	end
+	if type(level) == "number" and type(cap) == "number" and level >= cap then
+		return "rep"
+	end
+	return "xp"
+end
+
 local function ExperienceFrames()
 	local list = {}
 	if type(MainStatusTrackingBarContainer) == "table" then
 		Present(MainStatusTrackingBarContainer, list)
-		Present(SecondaryStatusTrackingBarContainer, list)
 	else
 		Present(MainMenuExpBar, list)
+	end
+	return list
+end
+
+local function ReputationFrames()
+	local list = {}
+	if type(SecondaryStatusTrackingBarContainer) == "table" then
+		Present(SecondaryStatusTrackingBarContainer, list)
+	else
 		Present(ReputationWatchBar, list)
 	end
 	return list
@@ -338,13 +369,17 @@ local function InstallHooks()
 		DiveBar:SyncBlizzardFrame(self, "swings", false)
 	end)
 	Hook(StatusTrackingBarContainerMixin, "UpdateShownState", function(self)
-		if self == MainStatusTrackingBarContainer or self == SecondaryStatusTrackingBarContainer then
-			DiveBar:SyncBlizzardFrame(self, "xp", true)
+		if self == MainStatusTrackingBarContainer then
+			DiveBar:SyncBlizzardFrame(self, DiveBar:MainStatusFeature(), true)
+		elseif self == SecondaryStatusTrackingBarContainer then
+			DiveBar:SyncBlizzardFrame(self, "rep", true)
 		end
 	end)
 	Hook(StatusTrackingBarContainerMixin, "FadeIn", function(self)
-		if self == MainStatusTrackingBarContainer or self == SecondaryStatusTrackingBarContainer then
-			DiveBar:SyncBlizzardFrame(self, "xp", true)
+		if self == MainStatusTrackingBarContainer then
+			DiveBar:SyncBlizzardFrame(self, DiveBar:MainStatusFeature(), true)
+		elseif self == SecondaryStatusTrackingBarContainer then
+			DiveBar:SyncBlizzardFrame(self, "rep", true)
 		end
 	end)
 	if hooked.editMode then
@@ -413,7 +448,11 @@ function DiveBar:ApplyBlizzardBars()
 		ApplyFrames(SwingFrames(), "swings", false)
 	end
 	Watch("swings", "swing timer", swings)
-	Watch("xp", "experience bar", ApplyFrames(ExperienceFrames(), "xp", true))
+	-- The classic experience bar stays the experience bar. The status-bar container
+	-- becomes reputation at the level cap, which is the bar the game shows there.
+	local mainFeature = type(MainStatusTrackingBarContainer) == "table" and self:MainStatusFeature() or "xp"
+	Watch("xp", "experience bar", ApplyFrames(ExperienceFrames(), mainFeature, true))
+	Watch("rep", "reputation bar", ApplyFrames(ReputationFrames(), "rep", true))
 	if self.blizzPending then
 		self.blizzNote = nil
 		return

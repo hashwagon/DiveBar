@@ -212,6 +212,14 @@ function DiveBar:SampleState(unfolded)
 			xpBadge = self.FormatLevelTime(9420, profile.xpBadgeFormat)
 		end
 	end
+	local rep
+	local repBadge
+	if self:PreviewShows("rep") then
+		rep = { value = 0.62, standing = 5 }
+		if profile.xpLevelTime ~= "off" then
+			repBadge = self.FormatLevelTime(12240, profile.xpBadgeFormat)
+		end
+	end
 	local duration = 3
 	local showCast = self:PreviewShows("cast") and true or false
 	local sample = {
@@ -234,6 +242,8 @@ function DiveBar:SampleState(unfolded)
 		timerMeta = timerMeta,
 		xp = xp,
 		xpBadge = xpBadge,
+		rep = rep,
+		repBadge = repBadge,
 	}
 	if self.Demoing(profile) then
 		sample.mode = "idle"
@@ -250,7 +260,7 @@ function DiveBar:SampleState(unfolded)
 			sample.timerMeta = { idle = { label = "", value = 0, max = 0 } }
 		end
 		local showTimers = #timers > 0
-		self:PlayDemo(sample, GetTime(), { cast = showCast, melee = swings[1] == "melee", timers = showTimers, xp = xp ~= nil })
+		self:PlayDemo(sample, GetTime(), { cast = showCast, melee = swings[1] == "melee", timers = showTimers, xp = xp ~= nil, rep = rep ~= nil })
 	end
 	-- A real cast takes over the preview so it animates and behaves exactly like
 	-- the bar does: same progress, spark, latency shade, time and interrupt flash.
@@ -327,19 +337,30 @@ function DiveBar:BuildState()
 		inCombat = self:InCombat()
 	end
 	local running
+	local attacking
 	if not profile.alwaysShow and self.SwingInUse then
 		running = {}
+		attacking = {}
+		-- The row follows the timer, not the combat flag. Auto-attack only
+		-- bridges the gap until the next swing; it does not keep a blank row.
+		local meleeOn = self.Attacking and self:Attacking()
+		local shotOn = self.repeating or (self.Repeating and self:Repeating())
 		for i = 1, #equipped do
 			local key = equipped[i]
-			if self:SwingInUse(key) or (rangedOn and (key == "shot" or key == "wand")) then
+			if self:SwingInUse(key) then
 				running[key] = true
+			end
+			if key == "melee" or key == "off" then
+				attacking[key] = meleeOn and true or false
+			elseif key == "shot" or key == "wand" then
+				attacking[key] = shotOn and true or false
 			end
 		end
 	end
 	local held = self.swingHold
-	local swings = self.ShownSwings(profile, equipped, running, inCombat, held)
+	local swings = self.ShownSwings(profile, equipped, running, inCombat, held, now, attacking)
 	if not profile.alwaysShow then
-		self.swingHold = self.NextSwingHold(equipped, running, inCombat, held)
+		self.swingHold = self.NextSwingHold(equipped, running, inCombat, held, now, attacking)
 	else
 		self.swingHold = nil
 	end
@@ -395,6 +416,14 @@ function DiveBar:BuildState()
 		xp = self.xp
 		xpBadge = self:XPBadgeText()
 	end
+	local rep
+	local repBadge
+	if profile.rep and self.rep then
+		rep = self.rep
+		if self.RepBadgeText then
+			repBadge = self:RepBadgeText()
+		end
+	end
 	local state = {
 		mode = snap.mode,
 		name = snap.name,
@@ -415,9 +444,11 @@ function DiveBar:BuildState()
 		timerMeta = timerMeta,
 		xp = xp,
 		xpBadge = xpBadge,
+		rep = rep,
+		repBadge = repBadge,
 	}
 	if self.Demoing(profile) then
-		self:PlayDemo(state, now, { cast = profile.cast, melee = profile.swings and profile.swingMelee, timers = profile.timers, xp = profile.xp })
+		self:PlayDemo(state, now, { cast = profile.cast, melee = profile.swings and profile.swingMelee, timers = profile.timers, xp = profile.xp, rep = profile.rep })
 	end
 	return state
 end
@@ -426,7 +457,7 @@ end
 -- of each: a mage casts Frostbolt; a warrior swings a two-hander and weaves a Slam
 -- in as a swing lands, the swing timer running on under it; a breath timer runs
 -- out; then a Hearthstone home. Rows fold away between them as in real use.
--- Experience fills the whole time. Real casts, swings and timers play instead.
+-- Experience and watched reputation fill the whole time. Real casts, swings and timers play instead.
 local DEMO_XP = 20
 local DEMO_LEVEL_TIME = 4 * 3600
 local FROSTBOLT = { id = 116, name = "Frostbolt", icon = "Interface\\Icons\\Spell_Frost_FrostBolt02", time = 3 }
@@ -481,7 +512,7 @@ local function DemoMoment(elapsed)
 end
 
 -- opts.cast: the cast row may play. opts.melee: the melee row may play.
--- opts.timers: the timer row may play. opts.xp: show experience.
+-- opts.timers: the timer row may play. opts.xp: show experience. opts.rep: show reputation.
 function DiveBar:PlayDemo(state, now, opts)
 	local profile = self.profile
 	if not self.demoStart then
@@ -530,6 +561,15 @@ function DiveBar:PlayDemo(state, now, opts)
 			state.xpBadge = nil
 		end
 	end
+	if opts.rep then
+		local value = (elapsed % 17) / 17
+		state.rep = { value = value, standing = 5 }
+		if profile.xpLevelTime ~= "off" then
+			state.repBadge = self.FormatLevelTime((1 - value) * 2.5 * 3600, profile.xpBadgeFormat)
+		else
+			state.repBadge = nil
+		end
+	end
 end
 
 function DiveBar:LayoutKey(state)
@@ -545,6 +585,7 @@ function DiveBar:LayoutKey(state)
 		parts[#parts + 1] = swings[i]
 	end
 	parts[#parts + 1] = state.xp and "xp" or "noxp"
+	parts[#parts + 1] = state.rep and "rep" or "norep"
 	return table.concat(parts, "|")
 end
 
@@ -724,6 +765,9 @@ function DiveBar:OnPlayerReady()
 	self:UpdateSpeeds()
 	self:SyncAttack()
 	self:ReadXP()
+	if self.ReadRep then
+		self:ReadRep()
+	end
 	self:ReadCombat()
 	if self.ReadMirrors then
 		self:ReadMirrors()
@@ -776,6 +820,7 @@ function DiveBar:RegisterCombatEvents()
 		"UPDATE_EXHAUSTION",
 		"PLAYER_UPDATE_RESTING",
 		"QUEST_LOG_UPDATE",
+		"UPDATE_FACTION",
 		"CHAT_MSG_COMBAT_XP_GAIN",
 		"MIRROR_TIMER_START",
 		"MIRROR_TIMER_PAUSE",
@@ -816,6 +861,9 @@ function DiveBar:OnGameEvent(event, ...)
 		if self.SyncXPTooltip then
 			self:SyncXPTooltip()
 		end
+		if self.SyncRepTooltip then
+			self:SyncRepTooltip()
+		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		self.inCombat = false
 		if self.blizzPending then
@@ -824,6 +872,9 @@ function DiveBar:OnGameEvent(event, ...)
 		self:Refresh()
 		if self.SyncXPTooltip then
 			self:SyncXPTooltip()
+		end
+		if self.SyncRepTooltip then
+			self:SyncRepTooltip()
 		end
 	elseif event == "START_AUTOREPEAT_SPELL" then
 		self:StartRanged()
@@ -835,6 +886,11 @@ function DiveBar:OnGameEvent(event, ...)
 		self:OnCombatLog()
 	elseif event == "PLAYER_XP_UPDATE" or event == "PLAYER_LEVEL_UP" or event == "UPDATE_EXHAUSTION" or event == "PLAYER_UPDATE_RESTING" or event == "QUEST_LOG_UPDATE" then
 		self:ReadXP()
+		self:Refresh()
+	elseif event == "UPDATE_FACTION" then
+		if self.ReadRep then
+			self:ReadRep()
+		end
 		self:Refresh()
 	elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
 		self:OnXPGainMessage(...)

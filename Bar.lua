@@ -637,7 +637,7 @@ function DiveBar:CreateBars()
 	self.bar:EnableMouse(true)
 	self.bar:RegisterForDrag("LeftButton")
 	self.bar:SetScript("OnDragStart", function(bar)
-		-- Shift-click on the experience row or its time badge resets instead of moving the frame.
+		-- Shift-click on the experience or reputation row, or either time badge, resets instead of moving the frame.
 		if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and DiveBar.OverExperience and DiveBar:OverExperience(bar) then
 			return
 		end
@@ -862,10 +862,17 @@ function DiveBar:BuildBar(globalName, parent, interactive)
 	bar.xp.quest = MakeFill(bar.xp.trough)
 	MakeBadge(bar.xp)
 	bar.xp:Hide()
+	bar.rep = MakeRow(bar.inner)
+	bar.rep.current = MakeFill(bar.rep.trough)
+	MakeBadge(bar.rep)
+	bar.rep:Hide()
 	MakeBorder(bar)
 	bar:Hide()
 	if interactive and self.BindXPTooltip then
 		self:BindXPTooltip(bar)
+	end
+	if interactive and self.BindRepTooltip then
+		self:BindRepTooltip(bar)
 	end
 	return bar
 end
@@ -931,6 +938,9 @@ function DiveBar:ApplyColors(bar, theme)
 		Font(row.time, self.profile.textSize, theme.text)
 	end
 	paintRow(bar.xp)
+	if bar.rep then
+		paintRow(bar.rep)
+	end
 end
 
 function DiveBar:ResolveChrome(contentH, theme)
@@ -954,6 +964,9 @@ function DiveBar:BlockRow(bar, block)
 	if block.kind == "xp" then
 		return bar.xp
 	end
+	if block.kind == "rep" then
+		return bar.rep
+	end
 	if block.kind == "timer" then
 		return bar.timer[block.slot]
 	end
@@ -963,7 +976,7 @@ end
 function DiveBar:MarkAnchor(bar, blocks, profile)
 	local mark = bar.pinMark
 	local order = self.OrderedFeatures(profile)
-	local mode, index = self.AnchorMeasure(blocks, order, self.NormalizeAnchor(profile))
+	local mode, index = self.AnchorMeasure(blocks, order, self.ShownAnchor(profile, blocks))
 	mark:ClearAllPoints()
 	if not mode then
 		mark:SetPoint("CENTER", bar, "CENTER", 0, 0)
@@ -1001,7 +1014,7 @@ end
 -- How far below the bar's top MarkAnchor's point sits, worked out from the layout
 -- so it can be used before the frame has a position.
 function DiveBar:AnchorDepth(blocks, tops, profile, inset, frameH)
-	local mode, index = self.AnchorMeasure(blocks, self.OrderedFeatures(profile), self.NormalizeAnchor(profile))
+	local mode, index = self.AnchorMeasure(blocks, self.OrderedFeatures(profile), self.ShownAnchor(profile, blocks))
 	if mode == "center" then
 		local feature = blocks[index].feature
 		local first, last
@@ -1024,6 +1037,7 @@ function DiveBar:Place(bar, state, theme, profile, width)
 	local spec = {
 		cast = state.showCast and true or false,
 		xp = state.xp and true or false,
+		rep = state.rep and true or false,
 		swings = state.swings or {},
 		timers = state.timers or {},
 	}
@@ -1073,6 +1087,12 @@ function DiveBar:Place(bar, state, theme, profile, width)
 	-- The time chip is parented to the frame, not the row, so hiding the row does not hide it.
 	if bar.xp.badge then
 		bar.xp.badge:Hide()
+	end
+	if bar.rep then
+		bar.rep:Hide()
+		if bar.rep.badge then
+			bar.rep.badge:Hide()
+		end
 	end
 
 	local top = margin
@@ -1326,6 +1346,25 @@ function DiveBar:Paint(bar, state, theme, profile, width)
 		end
 	end
 
+	-- One width for both chips, from whichever label needs more room.
+	local sharedBadge = 0
+	if self.BadgeContentWidth and profile.xpLevelTime == "badge" then
+		local function consider(row, text)
+			if row and row:IsShown() and text then
+				local width = self:BadgeContentWidth(row, text, profile)
+				if width and width > sharedBadge then
+					sharedBadge = width
+				end
+			end
+		end
+		if state.xp then
+			consider(bar.xp, state.xpBadge)
+		end
+		if bar.rep and state.rep then
+			consider(bar.rep, state.repBadge)
+		end
+	end
+
 	if bar.xp:IsShown() and state.xp then
 		Tint(bar.xp.current.bg, self.XP_COLOR)
 		Tint(bar.xp.rested.bg, self.RESTED_COLOR)
@@ -1356,7 +1395,20 @@ function DiveBar:Paint(bar, state, theme, profile, width)
 		local currentW = AnchorFill(bar.xp.current, bar.xp.trough, value, false, swingInner)
 		PlaceSegment(bar.xp.rested, bar.xp.trough, currentW, swingInner * restedFit)
 		PlaceSegment(bar.xp.quest, bar.xp.trough, currentW, swingInner * questFit)
-		self:PaintLevelTime(bar, bar.xp, state.xpBadge, currentW, swingInner, profile, theme, base + 4, self.XPBadgeMarkColor(rested))
+		self:PaintLevelTime(bar, bar.xp, state.xpBadge, currentW, swingInner, profile, theme, base + 4, self.XPBadgeMarkColor(rested), sharedBadge)
+	end
+
+	if bar.rep and bar.rep:IsShown() and state.rep then
+		local color = self.ReputationColor and self.ReputationColor(state.rep.standing) or { 0.9, 0.7, 0 }
+		Tint(bar.rep.current.bg, color)
+		local base = bar.rep.trough:GetFrameLevel() or 0
+		bar.rep.current:SetFrameLevel(base + 1)
+		if bar.rep.hover and bar.rep.hover.SetFrameLevel then
+			bar.rep.hover:SetFrameLevel(base + 6)
+		end
+		local currentW = AnchorFill(bar.rep.current, bar.rep.trough, state.rep.value or 0, false, swingInner)
+		local mark = self.RepMarkColor and self.RepMarkColor(color) or color
+		self:PaintLevelTime(bar, bar.rep, state.repBadge, currentW, swingInner, profile, theme, base + 4, mark, sharedBadge)
 	end
 end
 
@@ -1375,7 +1427,23 @@ local function SetLevelText(fs, text, size, flags)
 	end
 end
 
-function DiveBar:PaintLevelTime(bar, row, text, filled, troughW, profile, theme, level, markColor)
+function DiveBar:BadgeContentWidth(row, text, profile)
+	local label = row and row.badge and row.badge.label
+	if not label or not text or not profile then
+		return nil
+	end
+	local textSize = profile.xpBadgeTextSize or 10
+	SetLevelText(label, self.XPBadgeSample(profile.xpBadgeFormat), textSize, "")
+	local contentW = label:GetStringWidth() or 0
+	SetLevelText(label, text, textSize, "")
+	local textW = label:GetStringWidth() or 0
+	if textW > contentW then
+		contentW = textW
+	end
+	return contentW
+end
+
+function DiveBar:PaintLevelTime(bar, row, text, filled, troughW, profile, theme, level, markColor, sharedContent)
 	row.badgeText = text
 	local badge = row.badge
 	local label = row.levelText
@@ -1411,8 +1479,12 @@ function DiveBar:PaintLevelTime(bar, row, text, filled, troughW, profile, theme,
 	if textW > contentW then
 		contentW = textW
 	end
-	-- A touch of extra width (15%) past what the text and padding need, so the time reads in a roomier chip.
-	local width = math.ceil((contentW + padX * 2) * 1.15)
+	-- Both chips share the wider label, so experience and reputation match.
+	if type(sharedContent) == "number" and sharedContent > contentW then
+		contentW = sharedContent
+	end
+	-- About 5% wider than the old 15% of spare room, so the time sits a little looser.
+	local width = math.ceil((contentW + padX * 2) * 1.21)
 	if width < 1 then
 		width = 1
 	end
@@ -1603,7 +1675,7 @@ function DiveBar:Present(bar, state, opts)
 	if not opts.preview then
 		self.layoutKey = self:LayoutKey(state)
 	end
-	local showing = state.showCast or #(state.swings or {}) > 0 or #(state.timers or {}) > 0 or state.xp
+	local showing = state.showCast or #(state.swings or {}) > 0 or #(state.timers or {}) > 0 or state.xp or state.rep
 	if opts.preview then
 		-- The full layout sets where the anchor sits; folded layouts keep it there,
 		-- as the bar keeps its anchor on screen.
@@ -1648,6 +1720,9 @@ function DiveBar:Present(bar, state, opts)
 	end
 	if bar == self.bar and self.SyncXPTooltip then
 		self:SyncXPTooltip()
+	end
+	if bar == self.bar and self.SyncRepTooltip then
+		self:SyncRepTooltip()
 	end
 end
 
@@ -1694,7 +1769,7 @@ function DiveBar:Refresh()
 		-- The preview area is sized with every ticked row up, so it holds still
 		-- while the demo folds rows away inside it.
 		local full = self:SampleState(true)
-		self.previewEmpty = not (full.showCast or #full.swings > 0 or #full.timers > 0 or full.xp)
+		self.previewEmpty = not (full.showCast or #full.swings > 0 or #full.timers > 0 or full.xp or full.rep)
 		self:Present(self.preview, full, { width = self:PreviewWidth(), preview = true, full = true })
 		if self.FitPreview then
 			self:FitPreview()

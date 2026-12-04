@@ -247,7 +247,7 @@ function DiveBar:Slash(message)
 		self:SwitchProfile(rest)
 	elseif command == "xpreset" then
 		self:ResetXPSession()
-		self:Print("Experience session reset.")
+		self:Print("Experience and reputation sessions reset.")
 	else
 		self:Print("Commands: /divebar, lock, unlock, reset, minimap, profile <name>, xpreset")
 	end

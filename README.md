@@ -11,11 +11,12 @@ Dive Bar is built for and tested on **WoW Forever**. The code also supports Clas
 - **A cast bar you can read at a glance.** Spell icon, spell name, and cast time are each optional, and latency is shown on the bar so you know when the next cast can start.
 - **Swing timers built in.** Melee and ranged or wand swings each get their own timer, with an optional single-weapon mode. You don't need a separate swing timer addon.
 - **An experience line that does more.** Rested XP and XP from quests you've completed but not turned in are both shown on the line, along with a time-to-level badge. XP per hour can appear in the tooltip.
+- **A reputation line for the faction you're watching.** It uses the game's standing colors, sits with the experience bar, and stays on its own once experience is gone. The time badge counts down to the next rank and resets with the experience session.
 - **Every other timer, in the same frame.** Breath, fatigue, and Feign Death appear in Dive Bar when they're running, then get out of the way. On a flight path, the same row names where you're headed and counts down the time left.
 - **A look that fits your UI.** Choose the Forever theme with its bronze rim, Classic in silver, or Flat, and tune the border, size, padding, and opacity.
 - **No doubled-up bars.** Turn each default Blizzard bar on or off through your active Edit Mode layout, so Dive Bar replaces the old bars instead of sitting next to them.
 - **Profiles for your alts.** Give each character its own setup, or share one across all of them.
-- A minimap button and an options window with a live preview of each bar. Press **Play** in the preview to loop a short demo of casts, swings, a timer, and experience on your bars. It pauses when you close the window.
+- A minimap button and an options window with a live preview of each bar. Press **Play** in the preview to loop a short demo of casts, swings, a timer, experience, and reputation on your bars. It pauses when you close the window.
 
 ## Installation
 
@@ -42,7 +43,7 @@ Type `/divebar`, or click the minimap button, to open the options.
 | `/divebar reset` | Reset the current profile to its defaults |
 | `/divebar minimap` | Show or hide the minimap button |
 | `/divebar profile <name>` | Switch to a profile, creating it if it doesn't exist |
-| `/divebar xpreset` | Reset the experience session (XP per hour, time to level) |
+| `/divebar xpreset` | Reset the experience and reputation sessions |
 
 Settings are saved per account in `WTF/Account/<account>/SavedVariables/DiveBar.lua`.
 
@@ -77,6 +78,7 @@ WoW runs Lua 5.1. Check syntax with `luac5.1 -p *.lua`; any `luac` catches most 
 | `Cast.lua` | Cast state, event wiring, update loop |
 | `Swings.lua` | Swing timers from gear and swing events |
 | `Experience.lua` | XP, rested, quest XP, session rate, time to level |
+| `Reputation.lua` | Watched reputation, standing colors, session rate, time to next rank |
 | `Timers.lua` | Mirror timers |
 | `Flight.lua` | Flight path timer |
 | `FlightPaths.lua` | WoW Forever hop lengths the flight timer estimates from |

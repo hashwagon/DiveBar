@@ -2,13 +2,15 @@
 
 DiveBar = DiveBar or {}
 
--- Top to bottom. Timers sit under the cast bar. Experience is the anchor.
-DiveBar.FEATURE_LIST = { "cast", "timers", "swings", "xp" }
+-- Top to bottom. Timers sit under the cast bar. Reputation sits just above
+-- experience, which is the anchor.
+DiveBar.FEATURE_LIST = { "cast", "timers", "swings", "rep", "xp" }
 
 DiveBar.FEATURE_LABEL = {
 	timers = "Timers",
 	cast = "Cast bar",
 	swings = "Swing timers",
+	rep = "Reputation",
 	xp = "Experience",
 }
 
@@ -16,6 +18,7 @@ DiveBar.PADDING_KEY = {
 	timers = "timerPadding",
 	cast = "castPadding",
 	swings = "swingPadding",
+	rep = "repPadding",
 	xp = "xpPadding",
 }
 
@@ -23,6 +26,7 @@ DiveBar.BLIZZARD_FLAG = {
 	timers = "blizzTimers",
 	cast = "blizzCast",
 	swings = "blizzSwings",
+	rep = "blizzRep",
 	xp = "blizzXp",
 }
 
@@ -30,6 +34,7 @@ local FEATURE_SET = {
 	timers = true,
 	cast = true,
 	swings = true,
+	rep = true,
 	xp = true,
 }
 
@@ -48,7 +53,7 @@ DiveBar.DEFAULTS = {
 	margin = 0,
 	hPadding = 0,
 	roundedCorners = true,
-	order = { "cast", "timers", "swings", "xp" },
+	order = { "cast", "timers", "swings", "rep", "xp" },
 	anchor = "xp",
 	alwaysShow = false,
 	demo = false,
@@ -73,6 +78,11 @@ DiveBar.DEFAULTS = {
 	consolidate = true,
 	xp = true,
 	blizzXp = false,
+	rep = true,
+	blizzRep = false,
+	showRepRate = true,
+	repHeight = 6,
+	repPadding = 1,
 	showQuestXP = true,
 	showXPRate = true,
 	xpLevelTime = "badge",
@@ -223,6 +233,39 @@ function DiveBar.Migrate(profile)
 		end
 		profile.anchorMigrated = true
 	end
+	-- The reputation watch used to hide with the experience bar. Keep that choice.
+	if profile.blizzRep == nil and profile.blizzXp ~= nil then
+		profile.blizzRep = profile.blizzXp
+	end
+	-- Reputation sits just above experience the first time it appears. Later
+	-- moves stay where the player put them.
+	if type(profile.order) == "table" and not profile.repPlaced then
+		local hasRep
+		local xpAt
+		for i = 1, #profile.order do
+			if profile.order[i] == "rep" then
+				hasRep = true
+			elseif profile.order[i] == "xp" and not xpAt then
+				xpAt = i
+			end
+		end
+		if not hasRep then
+			if xpAt then
+				table.insert(profile.order, xpAt, "rep")
+			else
+				profile.order[#profile.order + 1] = "rep"
+			end
+		end
+		profile.repPlaced = true
+	end
+	-- Locked badges grew about 5% with the roomier chip. Do it once.
+	if not profile.badgeWider then
+		local locked = tonumber(profile.xpBadgeWidth)
+		if locked and locked > 0 then
+			profile.xpBadgeWidth = math.floor(locked * 1.055 + 0.5)
+		end
+		profile.badgeWider = true
+	end
 	-- The first swing colors were dark enough to disappear against the track.
 	local function sameColor(color, r, g, b)
 		if type(color) ~= "table" then
@@ -297,6 +340,30 @@ function DiveBar.NormalizeAnchor(profile)
 	return order[1]
 end
 
+-- Experience and reputation stand in for each other. When the anchored one is
+-- hidden, the other keeps the frame from jumping to a neighboring bar.
+function DiveBar.ShownAnchor(profile, blocks)
+	local anchor = DiveBar.NormalizeAnchor(profile)
+	local function shown(feature)
+		if type(blocks) ~= "table" then
+			return false
+		end
+		for i = 1, #blocks do
+			if blocks[i].feature == feature then
+				return true
+			end
+		end
+		return false
+	end
+	if (anchor == "xp" or anchor == "rep") and not shown(anchor) then
+		local other = anchor == "xp" and "rep" or "xp"
+		if shown(other) then
+			return other
+		end
+	end
+	return anchor
+end
+
 function DiveBar.MoveFeature(profile, feature, delta)
 	if not FEATURE_SET[feature] or delta == 0 then
 		return
@@ -344,6 +411,7 @@ function DiveBar.Sanitize(profile)
 	number("margin", 0, 20)
 	number("hPadding", 0, 40)
 	number("xpHeight", 2, 40)
+	number("repHeight", 2, 40)
 	number("xpLevelTimeSize", 0, 24)
 	number("xpBadgeTextSize", 4, 24)
 	number("xpBadgeWidth", 0, 120)
@@ -362,8 +430,8 @@ function DiveBar.Sanitize(profile)
 	end
 	local flags = {
 		"lock", "showIcon", "showName", "showTime", "showLatency",
-		"cast", "timers", "swings", "swingMelee", "swingRanged", "xp", "showQuestXP", "showXPRate", "consolidate", "alwaysShow", "demo",
-		"blizzCast", "blizzTimers", "blizzSwings", "blizzXp", "roundedCorners",
+		"cast", "timers", "swings", "swingMelee", "swingRanged", "xp", "rep", "showQuestXP", "showXPRate", "showRepRate", "consolidate", "alwaysShow", "demo",
+		"blizzCast", "blizzTimers", "blizzSwings", "blizzXp", "blizzRep", "roundedCorners",
 	}
 	for i = 1, #flags do
 		profile[flags[i]] = profile[flags[i]] and true or false
@@ -587,11 +655,18 @@ function DiveBar.ShowAll(profile)
 	return profile.alwaysShow and true or false
 end
 
--- A swing row appears when that swing starts. It stays through the rest of
--- combat, including the empty reset between swings. After combat it stays
--- only until the current swing resets, then it drops.
+-- How long an empty swing row may linger after its timer stops, waiting for
+-- the next swing event. Longer than this, the row is just blank space.
+DiveBar.SWING_HOLD = 0.5
+
+-- A swing row appears while that timer is running. Once the timer stops, the
+-- row stays only for SWING_HOLD, and only while that attack is still going and
+-- the player is in combat, so the next swing can arrive without the bar jumping.
+-- Combat alone does not keep it. A finished swing in a long fight, such as
+-- Alterac Valley, would otherwise leave an empty slot until combat dropped.
+-- Out of combat the row drops as soon as the timer resets.
 -- Always show keeps every equipped row up.
-function DiveBar.ShownSwings(profile, equipped, running, inCombat, held)
+function DiveBar.ShownSwings(profile, equipped, running, inCombat, held, now, attacking)
 	local rows = DiveBar.VisibleRows(profile, equipped)
 	if DiveBar.ShowAll(profile) then
 		return rows
@@ -599,32 +674,46 @@ function DiveBar.ShownSwings(profile, equipped, running, inCombat, held)
 	local shown = {}
 	for i = 1, #rows do
 		local key = rows[i]
-		local active = running and running[key]
-		local kept = held and held[key]
-		if active or (inCombat and kept) then
+		if DiveBar.SwingRowOpen(key, running, inCombat, held, now, attacking) then
 			shown[#shown + 1] = key
 		end
 	end
 	return shown
 end
 
-function DiveBar.NextSwingHold(equipped, running, inCombat, held)
+function DiveBar.NextSwingHold(equipped, running, inCombat, held, now, attacking)
 	local allowed = {}
 	for i = 1, #(equipped or {}) do
 		allowed[equipped[i]] = true
 	end
+	local grace = DiveBar.SWING_HOLD or 0
 	local nextHold = {}
 	for i = 1, #(equipped or {}) do
 		local key = equipped[i]
 		if allowed[key] then
 			local active = running and running[key]
-			local kept = held and held[key]
-			if active or (inCombat and kept) then
-				nextHold[key] = true
+			local deadline = held and held[key]
+			-- A live timer refreshes the bridge. An idle one only keeps the
+			-- deadline it already had, so the empty row cannot last the fight.
+			if active and type(now) == "number" then
+				nextHold[key] = now + grace
+			elseif DiveBar.SwingBridge(key, inCombat, deadline, now, attacking) then
+				nextHold[key] = deadline
 			end
 		end
 	end
 	return nextHold
+end
+
+function DiveBar.SwingBridge(key, inCombat, deadline, now, attacking)
+	local still = attacking and attacking[key]
+	return inCombat and still and type(deadline) == "number" and type(now) == "number" and now < deadline
+end
+
+function DiveBar.SwingRowOpen(key, running, inCombat, held, now, attacking)
+	local active = running and running[key]
+	local deadline = held and held[key]
+	return active or DiveBar.SwingBridge(key, inCombat, deadline, now, attacking)
 end
 
 function DiveBar.ShowCastRow(profile, mode)
@@ -665,7 +754,8 @@ function DiveBar.Blocks(profile, spec)
 	local order = DiveBar.OrderedFeatures(profile)
 	local blocks = {}
 	local function add(block, barH)
-		local pad = DiveBar.FeaturePadding(profile, block.feature)
+		-- Reputation uses the experience height and padding, so the two rows match.
+		local pad = DiveBar.FeaturePadding(profile, block.padFeature or block.feature)
 		block.pad = pad
 		block.barH = barH
 		block.h = barH + pad * 2
@@ -685,6 +775,8 @@ function DiveBar.Blocks(profile, spec)
 			end
 		elseif feature == "xp" and spec.xp then
 			add({ feature = "xp", kind = "xp" }, profile.xpHeight)
+		elseif feature == "rep" and spec.rep then
+			add({ feature = "rep", kind = "rep", padFeature = "xp" }, profile.xpHeight)
 		elseif feature == "cast" and spec.cast then
 			add({ feature = "cast", kind = "cast" }, profile.castHeight)
 		end

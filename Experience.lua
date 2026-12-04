@@ -4,7 +4,8 @@
 -- reward the log reports, which can differ a little from the turn-in.
 -- Hovering that row shows the experience tooltip. Secret numbers are left off the line.
 -- Below it are session figures: gained, XP per hour, time to level and kills to level.
--- They reset together on reload, /divebar xpreset, or shift-click on the bar or the time badge.
+-- They reset together with the reputation session on reload, /divebar xpreset,
+-- or shift-click on either bar or its time badge.
 -- The tooltip stays hidden while the player is in combat.
 
 DiveBar = DiveBar or {}
@@ -201,6 +202,7 @@ end
 -- Shown until the session earns experience. Fonts without the glyph get NO_RATE_FALLBACK.
 DiveBar.NO_RATE_TEXT = "\226\136\158"
 DiveBar.NO_RATE_FALLBACK = "--"
+DiveBar.SESSION_RESET_HINT = "|cffffd200Shift-click|r to reset experience and reputation sessions"
 -- The infinity glyph only fills the lower-case height, so it is drawn larger to match the digits.
 DiveBar.NO_RATE_SCALE = 1.4
 
@@ -352,10 +354,17 @@ function DiveBar:WatchXPBadge()
 	end
 	self.xpBadgeTicker = C_Timer.NewTicker(10, function()
 		local bar = DiveBar.bar
-		if not bar or not bar.xp or not bar.xp:IsShown() then
+		if not bar then
 			return
 		end
-		if DiveBar:XPBadgeText() ~= bar.xp.badgeText then
+		local refresh = false
+		if bar.xp and bar.xp:IsShown() and DiveBar:XPBadgeText() ~= bar.xp.badgeText then
+			refresh = true
+		end
+		if bar.rep and bar.rep:IsShown() and DiveBar.RepBadgeText and DiveBar:RepBadgeText() ~= bar.rep.badgeText then
+			refresh = true
+		end
+		if refresh then
 			DiveBar:Refresh()
 		end
 	end)
@@ -496,7 +505,7 @@ function DiveBar.XPTooltipLines(info)
 	end
 	if #lines > 0 then
 		lines[#lines + 1] = Blank()
-		lines[#lines + 1] = Line("|cffffd200Shift-click|r to reset session data", HINT)
+		lines[#lines + 1] = Line(DiveBar.SESSION_RESET_HINT, HINT)
 	end
 	return lines
 end
@@ -566,13 +575,22 @@ function DiveBar:TrackXPSession(level, current, maxXP)
 end
 
 function DiveBar:ResetXPSession()
-	-- Drop gained XP, the clock, the rate, and the recent-kill average together.
+	-- Experience and reputation share one reset: gained, the clock, the rate, and the kill average.
 	self.xpSession = nil
-	local row = self.bar and self.bar.xp
-	if row then
-		row.badgeText = nil
+	self.repSession = nil
+	local bar = self.bar
+	if bar then
+		if bar.xp then
+			bar.xp.badgeText = nil
+		end
+		if bar.rep then
+			bar.rep.badgeText = nil
+		end
 	end
 	self:ReadXP()
+	if self.ReadRep then
+		self:ReadRep()
+	end
 	if self.Refresh then
 		self:Refresh()
 	end
@@ -580,7 +598,7 @@ end
 
 function DiveBar:ShiftResetXP()
 	self:ResetXPSession()
-	self:Print("Experience session reset.")
+	self:Print("Experience and reputation sessions reset.")
 end
 
 function DiveBar:OverExperience(bar)
@@ -592,7 +610,14 @@ function DiveBar:OverExperience(bar)
 		return true
 	end
 	local badge = bar.xp and bar.xp.badge
-	return badge and self:CursorOver(badge) or false
+	if badge and self:CursorOver(badge) then
+		return true
+	end
+	if self:CursorOver(bar.rep) then
+		return true
+	end
+	local repBadge = bar.rep and bar.rep.badge
+	return repBadge and self:CursorOver(repBadge) or false
 end
 
 -- Shift-click clears every session calculation. A plain drag still moves the frame.
@@ -997,14 +1022,17 @@ function DiveBar:ShowXPTooltip(row)
 		self:HideXPTooltip(row)
 		return
 	end
-	if not GameTooltip or not GameTooltip.SetOwner or not GameTooltip.AddLine then
+	self:FillGameTooltip(row, self.XPTooltipLines(self:XPTooltipInfo()))
+end
+
+function DiveBar:FillGameTooltip(row, lines)
+	if not row or not GameTooltip or not GameTooltip.SetOwner or not GameTooltip.AddLine then
 		return
 	end
 	if GameTooltip.IsForbidden and GameTooltip:IsForbidden() then
 		return
 	end
-	local lines = self.XPTooltipLines(self:XPTooltipInfo())
-	if #lines == 0 then
+	if not lines or #lines == 0 then
 		self:HideXPTooltip(row)
 		return
 	end
@@ -1135,6 +1163,9 @@ function DiveBar:BindXPTooltip(bar)
 			self.xpWatch = watch
 			watch:SetScript("OnUpdate", function()
 				DiveBar:PollXPTooltip()
+				if DiveBar.PollRepTooltip then
+					DiveBar:PollRepTooltip()
+				end
 			end)
 		end
 	end

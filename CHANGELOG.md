@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0
+
+- Reputation: the faction you're watching gets its own bar, in the game's standing colors. It sits with experience and stays up on its own once experience is gone. At the level cap it keeps the frame from jumping when the experience bar leaves.
+- Reputation: the time badge counts down to the next rank, using the experience time-to-level setting. The tooltip can show reputation gained this session, reputation per hour, and time to the next rank.
+- Sessions: shift-click the experience bar, the reputation bar, or either time badge resets both sessions. `/divebar xpreset` does the same.
+- Hide default: the game's reputation bar has its own checkbox. At the level cap, the main status bar is reputation, and that checkbox hides it.
+- Swing timers: an empty swing row no longer stays for the rest of combat. The slot stays while a swing is running, and for a moment after it so the next swing doesn't jump the bar, then it leaves even if you're still in combat.
+
 ## 1.7.3
 
 - Swing timers: dual wielding two one-handers no longer drops a bar, or cuts the fill off, when attack speed can't be read in combat. Both hands stay up through haste changes. A shield, an empty off hand, and a two-hander still have no second swing.
