@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1
+
+- Hide default: the game's cast bar stays hidden while you cast. It was coming back at the start of every cast. It still shows in Edit Mode, and it comes back when you untick the box.
+
 ## 1.8.0
 
 - Reputation: the faction you're watching gets its own bar, in the game's standing colors. It sits with experience and stays up on its own once experience is gone. At the level cap it keeps the frame from jumping when the experience bar leaves.

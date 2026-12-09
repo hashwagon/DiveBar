@@ -3,6 +3,7 @@
 -- Edit Mode replaces Hide, SetShown, SetPoint, SetScale, and ClearAllPoints
 -- on its frames. Calling those from an addon raises the blocked-action dialog,
 -- so those frames are faded and taken out of the mouse instead.
+-- The cast bar shows itself again on every cast, so it is parked on a hidden parent.
 
 DiveBar = DiveBar or {}
 
@@ -193,13 +194,225 @@ local function Cloak(frame, feature)
 	end
 end
 
+-- HandleCastStart calls ApplyAlpha(1) and SetShown(true) on every cast. A one-time fade
+-- loses, and hooking those methods on CastingBarMixin never runs: the frame was given
+-- its own copy when it was created. Parking it on a parent that stays hidden keeps the
+-- next Show from drawing it. The parent change waits until the bar is hidden, so the
+-- managed-frame container does not run OnShow or OnHide from this call.
+-- ignoreFramePositionManager stops that container from pulling the bar back on the
+-- next cast. Edit Mode, and unticking Hide default, put the old parent back.
+local castHiddenParent
+local castHome = {}
+local castIgnore = {}
+local castParked = {}
+local castHooked = {}
+local castMoving = false
+
+local function Secret(value)
+	if type(issecretvalue) ~= "function" then
+		return false
+	end
+	local ok, secret = pcall(issecretvalue, value)
+	return ok and secret and true or false
+end
+
+local function Read(fn, ...)
+	if type(fn) ~= "function" then
+		return nil, false
+	end
+	local ok, value = pcall(fn, ...)
+	if not ok or Secret(value) then
+		return nil, false
+	end
+	return value, true
+end
+
+local function CastHiddenParent()
+	if not castHiddenParent then
+		castHiddenParent = CreateFrame("Frame", nil, UIParent)
+		castHiddenParent:Hide()
+	end
+	return castHiddenParent
+end
+
+local function RememberCastHome(frame, parent)
+	castHome[frame] = parent or UIParent
+	local flag = frame.ignoreFramePositionManager
+	if not Secret(flag) then
+		castIgnore[frame] = flag and true or false
+	end
+end
+
+local function RestoreCastIgnore(frame)
+	local flag = castIgnore[frame]
+	if flag ~= nil then
+		frame.ignoreFramePositionManager = flag
+	end
+	castIgnore[frame] = nil
+end
+
+local function ParkCast(frame)
+	local hidden = CastHiddenParent()
+	local parent, ok = Read(frame.GetParent, frame)
+	if not ok then
+		return false
+	end
+	if parent == hidden then
+		frame.ignoreFramePositionManager = true
+		castParked[frame] = true
+		return true
+	end
+	local shown, known = Read(frame.IsShown, frame)
+	if not known or shown then
+		return false
+	end
+	if InCombatLockdown and InCombatLockdown() then
+		DiveBar.blizzPending = true
+		return false
+	end
+	RememberCastHome(frame, parent)
+	frame.ignoreFramePositionManager = true
+	castMoving = true
+	local moved = pcall(frame.SetParent, frame, hidden)
+	castMoving = false
+	if not moved then
+		RestoreCastIgnore(frame)
+		castHome[frame] = nil
+		return false
+	end
+	castParked[frame] = true
+	return true
+end
+
+local function UnparkCast(frame)
+	local hidden = CastHiddenParent()
+	local parent, ok = Read(frame.GetParent, frame)
+	if not ok then
+		return false
+	end
+	if parent ~= hidden then
+		castParked[frame] = nil
+		castHome[frame] = nil
+		castIgnore[frame] = nil
+		return true
+	end
+	if InCombatLockdown and InCombatLockdown() then
+		DiveBar.blizzPending = true
+		return false
+	end
+	local dest = castHome[frame] or UIParent
+	-- Leave the flag set across the move. OnShow asks the container to adopt the bar,
+	-- and that adoption is what puts it back on screen.
+	frame.ignoreFramePositionManager = true
+	castMoving = true
+	local moved = pcall(frame.SetParent, frame, dest)
+	castMoving = false
+	if not moved then
+		return false
+	end
+	RestoreCastIgnore(frame)
+	castParked[frame] = nil
+	castHome[frame] = nil
+	return true
+end
+
+local function SyncCastLater(frame)
+	if not (C_Timer and C_Timer.After) then
+		return
+	end
+	C_Timer.After(0, function()
+		if busy or castMoving or type(frame) ~= "table" then
+			return
+		end
+		if InCombatLockdown and InCombatLockdown() then
+			DiveBar.blizzPending = true
+			return
+		end
+		busy = true
+		local hide = DiveBar:WantsBlizzardHidden("cast") and not DiveBar:BlizzardEditing()
+		if hide then
+			ParkCast(frame)
+		else
+			UnparkCast(frame)
+		end
+		busy = false
+	end)
+end
+
+local function EnsureCastHooks(frame)
+	if castHooked[frame] or type(frame.HookScript) ~= "function" then
+		return
+	end
+	castHooked[frame] = true
+	frame:HookScript("OnHide", function(self)
+		if busy or castMoving then
+			return
+		end
+		if not DiveBar:WantsBlizzardHidden("cast") or DiveBar:BlizzardEditing() then
+			if castParked[self] then
+				busy = true
+				if not UnparkCast(self) then
+					SyncCastLater(self)
+				end
+				busy = false
+			end
+			return
+		end
+		busy = true
+		if not ParkCast(self) then
+			SyncCastLater(self)
+		end
+		busy = false
+	end)
+	if type(frame.SetParent) ~= "function" then
+		return
+	end
+	hooksecurefunc(frame, "SetParent", function(self, parent)
+		if busy or castMoving or parent == CastHiddenParent() then
+			return
+		end
+		if not DiveBar:WantsBlizzardHidden("cast") or DiveBar:BlizzardEditing() then
+			return
+		end
+		local shown, known = Read(self.IsShown, self)
+		if not known or shown then
+			return
+		end
+		busy = true
+		if not ParkCast(self) then
+			SyncCastLater(self)
+		end
+		busy = false
+	end)
+end
+
+local function SyncCastFrame(frame, hide)
+	if type(frame.SetParent) ~= "function" or type(frame.GetParent) ~= "function" then
+		return false
+	end
+	EnsureCastHooks(frame)
+	if hide then
+		if not ParkCast(frame) then
+			SyncCastLater(frame)
+		end
+		return true
+	end
+	if not UnparkCast(frame) then
+		SyncCastLater(frame)
+	end
+	return true
+end
+
 function DiveBar:SyncBlizzardFrame(frame, feature, collapse)
 	if busy or type(frame) ~= "table" then
 		return false
 	end
 	busy = true
 	local hide = self:WantsBlizzardHidden(feature) and not self:BlizzardEditing()
-	if EditModeOwned(frame) then
+	local handled = true
+	if feature == "cast" then
+		handled = SyncCastFrame(frame, hide)
+	elseif EditModeOwned(frame) then
 		if hide then
 			Fade(frame, collapse)
 		else
@@ -209,7 +422,7 @@ function DiveBar:SyncBlizzardFrame(frame, feature, collapse)
 		Cloak(frame, feature)
 	end
 	busy = false
-	return true
+	return handled
 end
 
 local function CVarValue(name)
@@ -271,11 +484,16 @@ end
 
 local function CastFrames()
 	local list = {}
-	if type(PlayerCastingBarFrame) == "table" then
-		Present(PlayerCastingBarFrame, list)
-	elseif type(CastingBarFrame) == "table" then
-		Present(CastingBarFrame, list)
+	local seen = {}
+	local function add(frame)
+		if type(frame) == "table" and not seen[frame] then
+			seen[frame] = true
+			Present(frame, list)
+		end
 	end
+	-- Forever has the Edit Mode bar. Era still uses the older name. A client can have both.
+	add(PlayerCastingBarFrame)
+	add(CastingBarFrame)
 	return list
 end
 
@@ -349,16 +567,6 @@ local function ApplyFrames(list, feature, collapse)
 end
 
 local function InstallHooks()
-	Hook(CastingBarMixin, "ApplyAlpha", function(self)
-		if self == PlayerCastingBarFrame then
-			DiveBar:SyncBlizzardFrame(self, "cast", false)
-		end
-	end)
-	Hook(CastingBarMixin, "UpdateShownState", function(self)
-		if self == PlayerCastingBarFrame then
-			DiveBar:SyncBlizzardFrame(self, "cast", false)
-		end
-	end)
 	Hook(MirrorTimerContainerMixin, "UpdateShownState", function(self)
 		DiveBar:SyncBlizzardFrame(self, "timers", false)
 	end)
